@@ -30,7 +30,7 @@ dependencies = [
  "arm-pl011-uart",
  "bitflags",
  "log",
- "safe-mmio",
+ "safe-mmio 0.3.1",
  "smccc",
  "spin",
  "zerocopy",
@@ -38,14 +38,14 @@ dependencies = [
 
 [[package]]
 name = "arm-pl011-uart"
-version = "0.5.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da0601ab96b18e55589d286dc635d1aac547e266aeaf3393813bb37c79318a71"
+checksum = "48757caa90fb2e40c8774e267c660e99f32c2572fabf308d66ff2c4156d3791d"
 dependencies = [
  "bitflags",
  "embedded-hal-nb",
  "embedded-io",
- "safe-mmio",
+ "safe-mmio 0.4.1",
  "thiserror",
  "zerocopy",
 ]
@@ -134,6 +134,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "safe-mmio"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8417ffe7fb920724b1d5a66161b4bea7e650649df91747ded6851728da4a90cc"
+dependencies = [
+ "zerocopy",
+]
+
+[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -181,18 +190,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.20"
+version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec86235f5fcc2a73650310756d2ac5b138a5780bbbdfae3eeccec992c435ba4f"
+checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.20"
+version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc04cd3e1236dd4a98afca4569f2deb3f120e5422a4023be2cb683f8486292af"
+checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
 dependencies = [
  "proc-macro2",
  "quote",
