@@ -38,8 +38,8 @@ impl Wizard {
 
     fn cast_spell(&mut self, name: &str) {
         let mut spell_idx = None;
-        for idx in 0..self.spells.len() {
-            if self.spells[idx].name == name {
+        for (idx, spell) in self.spells.iter().enumerate() {
+            if spell.name == name {
                 spell_idx = Some(idx);
                 break;
             }
