@@ -30,8 +30,9 @@ The provided code provides a buggy implementation of the Luhn algorithm, along
 with two basic unit tests that confirm that most of the algorithm is implemented
 correctly.
 
-Copy the code below to <https://play.rust-lang.org/> and write additional tests
-to uncover bugs in the provided implementation, fixing any bugs you find.
+Copy the code below into a local Cargo project (see
+[Running the exercises](../cargo.md#running-the-exercises)) and write additional
+tests to uncover bugs in the provided implementation, fixing any bugs you find.
 
 ```rust,editable
 # // Copyright 2023 Google LLC
