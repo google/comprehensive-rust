@@ -46,9 +46,9 @@ fn main() {
 
 <details>
 
-<!-- TODO: Link back to PhantomData in the borrowck invariants chapter.
-- We saw `PhantomData` back in the Borrow Checker Invariants chapter.
--->
+- We saw `PhantomData` back in the
+  [Borrow Checker Invariants](../borrow-checker-invariants/phantomdata-01-types.md)
+  chapter.
 
 - In Rust, lifetimes can have subtyping relations between one another.
 
