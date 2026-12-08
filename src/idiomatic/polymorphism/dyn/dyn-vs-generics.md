@@ -50,6 +50,6 @@ fn main() {
   function will exist in the final binary (not counting inlining.)
 
 - Generic parameters are zero-cost other than binary size. Types must be
-  homogenous (all instances of T can only be the same type).
+  homogeneous (all instances of T can only be the same type).
 
 </details>

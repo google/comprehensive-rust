@@ -26,7 +26,7 @@ mod sealed {
     pub trait Sealed {}
 
     // Implement `Sealed` for types that should implement our
-    // public public.
+    // public trait.
     impl Sealed for String {}
     impl Sealed for Vec<u8> {}
 }
