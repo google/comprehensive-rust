@@ -43,8 +43,8 @@ fn ____(&mut self) -> Option<&mut InnerType>;
   Answers for missing types:
   - `Option::is_some(&self) -> bool`
   - `slice::get(&self /* &[T] */, usize) -> Option<&T>`
-  - `slice::get_unchecked_mut(&self /* &[T] */, usize) -> &T` (unsafe and
-    simplified)
+  - `slice::get_unchecked_mut(&mut self /* &mut [T] */, usize) -> &mut T`
+    (unsafe and simplified)
   - `Option::as_ref(&self /* &Option<T> */) -> Option<&T>`
   - `str::from_utf8_unchecked_mut(v: &mut [u8]) -> &mut str` (unsafe)
   - `Rc::get_mut(&mut self /* &mut Rc<T> */) -> Option<&mut T>` (simplified)
@@ -55,7 +55,7 @@ fn ____(&mut self) -> Option<&mut InnerType>;
   - `fn from_string(String) -> Self`
   - `fn inner(&self) -> Option<&InnerType>` or `as_ref`, depending on context
   - `fn with_string(self, String) -> Self`
-  - `fn inner_mut(&mut self) -> Option<&mut InnerType>` or `as_ref_mut`,
-    depending on context
+  - `fn inner_mut(&mut self) -> Option<&mut InnerType>` or `as_mut`, depending
+    on context
 
 </details>
