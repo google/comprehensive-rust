@@ -459,6 +459,81 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ---
 
+# Rust for Linux: Day 1 Morning
+
+- [Welcome](linux/welcome.md)
+- [Overview](linux/overview.md)
+- [Setup](linux/setup.md)
+  - [Building Rust code](linux/build-system.md)
+  - [Exercise: Build your own driver](linux/byod.md)
+  - [Solution: Build your own driver](linux/byod-solution.md)
+  - [Other build options](linux/build-opts.md)
+
+# Rust for Linux: Day 1 Afternoon
+
+- [Welcome](linux/welcome-day-1-afternoon.md)
+- [The Driver Model](linux/driver-model.md)
+  - [Driver Lifecycle](linux/driver-lifecycle.md)
+- [Kernel Allocations](linux/allocations.md)
+  - [Allocation Failure](linux/alloc-failure.md)
+  - [Allocator Flags](linux/alloc-flags.md)
+  - [Multiple Allocators](linux/alloc-multiple.md)
+- [Mutexes & Synchronization](linux/mutex.md)
+  - [Mutex Guards](linux/mutex-guard.md)
+  - [Early Lock Release](linux/mutex-guard-drop.md)
+  - [Mutexes vs. Spinlocks](linux/mutex-spinlock.md)
+- [Pinned Initialization](linux/pin-init.md)
+  - [Mutex Initialization](linux/pin-init-mutex.md)
+  - [In-Place Initialization](linux/pin-init-solution.md)
+- [Condition Variables](linux/mutex-condvar.md)
+  - [Condition Variables in C](linux/mutex-condvar-c.md)
+- [Character Devices](linux/miscdev-walkthrough.md)
+  - [Sharing State Across Open Files](linux/miscdev-shared.md)
+  - [Exercise: Message Board](linux/miscdev-exercise.md)
+    - [Part 1: Append Instead of Overwrite](linux/miscdev-exercise-append.md)
+    - [Part 2: Discrete Messages & Per-File Cursor](linux/miscdev-exercise-cursor.md)
+    - [Part 3: Live Streaming with `CondVar`](linux/miscdev-exercise-condvar.md)
+    - [Part 4: Non-Blocking Reads (`O_NONBLOCK`)](linux/miscdev-exercise-nonblock.md)
+    - [Part 5: Clearing the Board (`O_TRUNC`)](linux/miscdev-exercise-trunc.md)
+  - [Solutions: Message Board](linux/miscdev-solutions.md)
+    - [Solution: Part 1](linux/miscdev-solution-append.md)
+    - [Solution: Part 2](linux/miscdev-solution-cursor.md)
+    - [Solution: Part 3](linux/miscdev-solution-condvar.md)
+    - [Solution: Part 4](linux/miscdev-solution-nonblock.md)
+    - [Solution: Part 5](linux/miscdev-solution-trunc.md)
+
+# Rust for Linux: Day 2 Morning
+
+- [Welcome](linux/welcome-day-2.md)
+- [Kernel Abstractions](linux/c-abstractions.md)
+  - [Generating Bindings with bindgen](linux/bindgen.md)
+  - [Static Inline Functions](linux/static-inline.md)
+  - [Case Study: Credentials](linux/c-abstractions-cred.md)
+  - [Using Credentials in File::cred](linux/c-abstractions-file-cred.md)
+- [The PCI Subsystem](linux/pci.md)
+  - [Exposing via miscdevice](linux/pci-miscdevice.md)
+- [The DRM Subsystem](linux/drm.md)
+  - [Exposing via the DRM Subsystem](linux/pci-drm.md)
+  - [Defining DRM IOCTLs](linux/drm-ioctl.md)
+  - [Exercise: Minimal DRM Driver](linux/pci-exercise-drm.md)
+  - [Solution: Minimal DRM Driver](linux/pci-solution-drm.md)
+
+# Rust for Linux: Day 2 Afternoon
+
+- [Welcome](linux/welcome-day-2-afternoon.md)
+- [Memory-Mapped I/O](linux/mmio.md)
+  - [Expanding the `register!` Macro](linux/mmio-register-macro.md)
+  - [Exercise: Device ID and Liveness](linux/pci-exercise-id-liveness.md)
+  - [Solution: Device ID and Liveness](linux/pci-solution-id-liveness.md)
+- [IO Polling](linux/io-polling.md)
+  - [Exercise: Factorial](linux/pci-exercise-factorial.md)
+  - [Solution: Factorial](linux/pci-solution-factorial.md)
+- [Interrupts](linux/interrupts.md)
+  - [Exercise: Interrupts](linux/pci-exercise.md)
+  - [Solution: Interrupts](linux/pci-solution.md)
+
+---
+
 # Concurrency: Morning
 
 - [Welcome](concurrency/welcome.md)
