@@ -23,6 +23,11 @@ pub trait IntoIterator {
 impl str {
     fn into_string(self: Box<str>) -> String;
 }
+
+impl<T> Mutex<T> {
+    // Consumes the wrapper, returns the wrapped value.
+    fn into_inner(self) -> LockResult<T>;
+}
 ```
 
 <details>
@@ -36,5 +41,12 @@ impl str {
 - `into_iter` consumes a collection (like a vec, or a btreeset, or a hashmap)
   and produces an iterator over owned values, unlike `iter` and `iter_mut` which
   produce iterators over reference values.
+
+- `into_inner` consumes a wrapper and returns the value it held. The borrowing
+  counterparts are usually `get_ref` and `get_mut` (`BufReader`, `Cursor`).
+
+- When the wrapper implements `Deref`, `into_inner` is an associated function,
+  called as `ScopeGuard::into_inner(guard)` or `Rc::into_inner(rc)`, so that it
+  cannot shadow a method of the wrapped type. Compare `Box::into_raw`.
 
 </details>
