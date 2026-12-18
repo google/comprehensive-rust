@@ -12,7 +12,8 @@ SPDX-License-Identifier: CC-BY-4.0
 In this exercise, you will need to find and use some of the provided methods in
 the [`Iterator`][1] trait to implement a complex calculation.
 
-Copy the following code to <https://play.rust-lang.org/> and make the tests
+Copy the following code into a local Cargo project (see
+[Running the exercises](../cargo.md#running-the-exercises)) and make the tests
 pass. Use an iterator expression and `collect` the result to construct the
 return value.
 

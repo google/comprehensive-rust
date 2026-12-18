@@ -53,8 +53,9 @@ The [Nomicon] also has a very useful chapter about FFI.
 [`OsString`]: https://doc.rust-lang.org/std/ffi/struct.OsString.html
 [Nomicon]: https://doc.rust-lang.org/nomicon/ffi.html
 
-Copy the code below to <https://play.rust-lang.org/> and fill in the missing
-functions and methods:
+Copy the code below into a local Cargo project (see
+[Running the exercises](../cargo.md#running-the-exercises)) and fill in the
+missing functions and methods:
 
 ```rust,should_panic,editable
 # // Copyright 2023 Google LLC

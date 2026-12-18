@@ -31,8 +31,9 @@ matrix (turns rows into columns):
            ⎝⎣7 8 9⎦⎠      ⎣3 6 9⎦
 ```
 
-Copy the code below to <https://play.rust-lang.org/> and implement the function.
-This function only operates on 3×3 matrices.
+Copy the code below into a local Cargo project (see
+[Running the exercises](../cargo.md#running-the-exercises)) and implement the
+function. This function only operates on 3×3 matrices.
 
 ```rust,should_panic,editable
 # // Copyright 2023 Google LLC
