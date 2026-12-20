@@ -40,17 +40,72 @@ function mdbook_something_else_has_focus(e) {
     return /^(?:input|select|textarea)$/i.test(target.nodeName);
 }
 
+function isSafeSameOriginUrl(rawUrl) {
+    try {
+        const url = new URL(rawUrl, window.location.href);
+        const allowedProtocol =
+            url.protocol === 'http:' ||
+            url.protocol === 'https:' ||
+            (url.protocol === 'file:' && window.location.protocol === 'file:');
+        return allowedProtocol && url.origin === window.location.origin;
+    } catch {
+        return false;
+    }
+}
+
 (function codeSnippets() {
-    function fetch_with_timeout(url, options, timeout = 6000) {
+    const PLAYGROUND_ORIGIN = 'https://play.rust-lang.org';
+
+    function build_playground_url(pathname) {
+        const url = new URL(pathname, PLAYGROUND_ORIGIN);
+        if (url.origin !== PLAYGROUND_ORIGIN || url.protocol !== 'https:') {
+            throw new Error('Invalid playground endpoint');
+        }
+        return url.href;
+    }
+
+    function fetch_with_timeout(url, options, timeout = 6000, controller = null) {
+        const activeController = controller || (typeof AbortController === 'function' ? new AbortController() : null);
+        const fetchOptions = Object.assign(
+            {
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer',
+            },
+            options,
+            activeController ? { signal: activeController.signal } : {},
+        );
+        let timerId;
+        const clearTimer = () => clearTimeout(timerId);
+        if (activeController && activeController.signal) {
+            activeController.signal.addEventListener('abort', clearTimer, { once: true });
+        }
+        const timeoutPromise = new Promise((_, reject) => {
+            timerId = setTimeout(() => {
+                if (activeController) {
+                    activeController.abort();
+                }
+                reject(new Error('timeout'));
+            }, timeout);
+        });
         return Promise.race([
-            fetch(url, options),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), timeout)),
-        ]);
+            fetch(url, fetchOptions).then(response => {
+                if (!response.ok) {
+                    throw new Error('HTTP ' + response.status);
+                }
+                return response;
+            }),
+            timeoutPromise,
+        ]).finally(() => {
+            clearTimeout(timerId);
+            if (activeController && activeController.signal) {
+                activeController.signal.removeEventListener('abort', clearTimer);
+            }
+        });
     }
 
     const playgrounds = Array.from(document.querySelectorAll('.playground'));
     if (playgrounds.length > 0) {
-        fetch_with_timeout('https://play.rust-lang.org/meta/crates', {
+        fetch_with_timeout(build_playground_url('/meta/crates'), {
             headers: {
                 'Content-Type': 'application/json',
             },
@@ -59,9 +114,17 @@ function mdbook_something_else_has_focus(e) {
         })
             .then(response => response.json())
             .then(response => {
-            // get list of crates available in the rust playground
-                const playground_crates = response.crates.map(item => item['id']);
+                if (!response || !Array.isArray(response.crates)) {
+                    return;
+                }
+                // get list of crates available in the rust playground
+                const playground_crates = response.crates
+                    .filter(item => item && typeof item['id'] === 'string')
+                    .map(item => item['id']);
                 playgrounds.forEach(block => handle_crate_list_update(block, playground_crates));
+            })
+            .catch(() => {
+                // Ignore playground metadata fetch failures when offline or blocked.
             });
     }
 
@@ -123,7 +186,57 @@ function mdbook_something_else_has_focus(e) {
         }
     }
 
+    const active_playground_requests = new WeakMap();
+    const observed_playground_blocks = new WeakSet();
+    const PLAYGROUND_RUN_EVENT = 'mdbook-playground-run';
+
+    function register_playground_cancel_listener(code_block) {
+        if (observed_playground_blocks.has(code_block) ||
+            typeof code_block.addEventListener !== 'function') {
+            return;
+        }
+        observed_playground_blocks.add(code_block);
+        code_block.addEventListener(PLAYGROUND_RUN_EVENT, event => {
+            const current = active_playground_requests.get(code_block);
+            if (!current || (event && event.detail === current.token)) {
+                return;
+            }
+            if (current.controller) {
+                current.controller.abort();
+            }
+            active_playground_requests.set(code_block, {
+                controller: null,
+                seq: current.seq + 1,
+                token: null,
+            });
+        });
+    }
+
     function run_rust_code(code_block) {
+        register_playground_cancel_listener(code_block);
+        const prevRequest = active_playground_requests.get(code_block);
+        const requestSeq = prevRequest ? prevRequest.seq + 1 : 1;
+        if (prevRequest && prevRequest.controller) {
+            prevRequest.controller.abort();
+        }
+        const requestToken = {};
+        const requestController = typeof AbortController === 'function' ? new AbortController() : null;
+        active_playground_requests.set(code_block, {
+            controller: requestController,
+            seq: requestSeq,
+            token: requestToken,
+        });
+        if (typeof CustomEvent === 'function' &&
+            typeof code_block.dispatchEvent === 'function') {
+            code_block.dispatchEvent(new CustomEvent(PLAYGROUND_RUN_EVENT, {
+                detail: requestToken,
+            }));
+        }
+        const isCurrentRequest = () => {
+            const current = active_playground_requests.get(code_block);
+            return Boolean(current && current.seq === requestSeq);
+        };
+
         var result_stderr_block = code_block.querySelector(".result.stderr");
         if (!result_stderr_block) {
             result_stderr_block = document.createElement('code');
@@ -173,42 +286,58 @@ function mdbook_something_else_has_focus(e) {
             params.version = "nightly";
         }
 
-        result_block.innerText = "Running...";
+        result_block.textContent = "Running...";
+        result_block.classList.remove("result-no-output");
         // hide stderr block while running
-        result_stderr_block.innerText = "";
+        result_stderr_block.textContent = "";
         result_stderr_block.classList.add("hidden");
 
         const playgroundModified = isPlaygroundModified(code_block);
         const startTime = window.performance.now();
-        fetch_with_timeout("https://play.rust-lang.org/execute", {
+        fetch_with_timeout(build_playground_url("/execute"), {
             headers: {
                 'Content-Type': "application/json",
             },
             method: 'POST',
             mode: 'cors',
             body: JSON.stringify(params)
-        })
-        .then(response => response.json())
+        }, 6000, requestController)
         .then(response => {
+            if (!isCurrentRequest()) {
+                return null;
+            }
+            return response.json();
+        })
+        .then(response => {
+            if (!isCurrentRequest()) {
+                return;
+            }
+            if (!response || typeof response !== 'object') {
+                throw new Error('Invalid playground response');
+            }
             const endTime = window.performance.now();
-            gtag("event", "playground", {
-                "modified": playgroundModified,
-                "error": (response.error == null) ? null : 'compilation_error',
-                "latency": (endTime - startTime) / 1000,
-            });
+            const responseError = typeof response.error === 'string' ? response.error : '';
+            if (typeof gtag === 'function') {
+                gtag("event", "playground", {
+                    "modified": playgroundModified,
+                    "error": responseError === '' ? null : 'compilation_error',
+                    "latency": (endTime - startTime) / 1000,
+                });
+            }
 
-            if (response.error != null && response.error != '') {
+            if (responseError !== '') {
                 // output the error if there's any. e.g. timeout
-                result_block.innerText = response.error;
+                result_block.textContent = responseError;
                 result_block.classList.remove("result-no-output");
                 return;
             }
 
-            if (response.stdout.trim() === '') {
-                result_block.innerText = "No output";
+            const stdout = typeof response.stdout === 'string' ? response.stdout : '';
+            if (stdout.trim() === '') {
+                result_block.textContent = "No output";
                 result_block.classList.add("result-no-output");
             } else {
-                result_block.innerText = response.stdout;
+                result_block.textContent = stdout;
                 result_block.classList.remove("result-no-output");
             }
 
@@ -218,21 +347,29 @@ function mdbook_something_else_has_focus(e) {
             // Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.60s
             // Running `target/debug/playground`
             // ====================
-            const compileMsgRegex = /^\s+Compiling(.+)\s+Finished(.+)\s+Running(.+)\n/;
-            response.stderr = response.stderr.replace(compileMsgRegex, "");
-            if (response.stderr.trim() !== '') {
+            const compileMsgRegex = /^[ \t]+Compiling [^\n]+\n[ \t]+Finished [^\n]+\n[ \t]+Running [^\n]+\n/;
+            const rawStderr = typeof response.stderr === 'string' ? response.stderr : '';
+            const stderr = rawStderr.replace(compileMsgRegex, "");
+            if (stderr.trim() !== '') {
                 result_stderr_block.classList.remove("hidden");
-                result_stderr_block.innerText = response.stderr;
+                result_stderr_block.textContent = stderr;
             }
         })
         .catch(error => {
+            if (!isCurrentRequest()) {
+                return;
+            }
             const endTime = window.performance.now();
-            gtag("event", "playground", {
-                "modified": playgroundModified,
-                "error": error.message,
-                "latency": (endTime - startTime) / 1000,
-            });
-            result_block.innerText = "Playground Communication: " + error.message
+            const message = error && typeof error.message === 'string' ? error.message : String(error);
+            if (typeof gtag === 'function') {
+                gtag("event", "playground", {
+                    "modified": playgroundModified,
+                    "error": message,
+                    "latency": (endTime - startTime) / 1000,
+                });
+            }
+            result_block.textContent = "Playground Communication: " + message;
+            result_block.classList.remove("result-no-output");
         });
     }
 
@@ -279,6 +416,26 @@ function mdbook_something_else_has_focus(e) {
         block.classList.add('hljs');
     });
 
+    function setTemplateContent(element, templateId) {
+        const template = document.getElementById(templateId);
+        if (template && template.content) {
+            element.replaceChildren(template.content.cloneNode(true));
+        }
+    }
+
+    function appendTemplateContent(element, templateId) {
+        const template = document.getElementById(templateId);
+        if (template && template.content) {
+            element.appendChild(template.content.cloneNode(true));
+        }
+    }
+
+    function createTooltipElement() {
+        const tooltip = document.createElement('i');
+        tooltip.className = 'tooltiptext';
+        return tooltip;
+    }
+
     Array.from(document.querySelectorAll('code.hljs')).forEach(function(block) {
 
         const lines = Array.from(block.querySelectorAll('.boring'));
@@ -290,23 +447,25 @@ function mdbook_something_else_has_focus(e) {
 
         const buttons = document.createElement('div');
         buttons.className = 'buttons';
-        buttons.innerHTML = '<button title="Show hidden lines" \
-aria-label="Show hidden lines"></button>';
-        buttons.firstChild.innerHTML = document.getElementById('fa-eye').innerHTML;
+        const toggleButton = document.createElement('button');
+        toggleButton.title = 'Show hidden lines';
+        toggleButton.setAttribute('aria-label', 'Show hidden lines');
+        setTemplateContent(toggleButton, 'fa-eye');
+        buttons.appendChild(toggleButton);
 
         // add expand button
         const pre_block = block.parentNode;
         pre_block.insertBefore(buttons, pre_block.firstChild);
 
-        buttons.firstChild.addEventListener('click', function(e) {
+        toggleButton.addEventListener('click', function(e) {
             if (this.title === 'Show hidden lines') {
-                this.innerHTML = document.getElementById('fa-eye-slash').innerHTML;
+                setTemplateContent(this, 'fa-eye-slash');
                 this.title = 'Hide lines';
                 this.setAttribute('aria-label', e.target.title);
 
                 block.classList.remove('hide-boring');
             } else if (this.title === 'Hide lines') {
-                this.innerHTML = document.getElementById('fa-eye').innerHTML;
+                setTemplateContent(this, 'fa-eye');
                 this.title = 'Show hidden lines';
                 this.setAttribute('aria-label', e.target.title);
 
@@ -330,7 +489,7 @@ aria-label="Show hidden lines"></button>';
                 clipButton.className = 'clip-button';
                 clipButton.title = 'Copy to clipboard';
                 clipButton.setAttribute('aria-label', clipButton.title);
-                clipButton.innerHTML = '<i class="tooltiptext"></i>';
+                clipButton.appendChild(createTooltipElement());
 
                 buttons.insertBefore(clipButton, buttons.firstChild);
             }
@@ -352,7 +511,7 @@ aria-label="Show hidden lines"></button>';
         runCodeButton.hidden = true;
         runCodeButton.title = 'Run this code';
         runCodeButton.setAttribute('aria-label', runCodeButton.title);
-        runCodeButton.innerHTML = document.getElementById('fa-play').innerHTML;
+        setTemplateContent(runCodeButton, 'fa-play');
 
         buttons.insertBefore(runCodeButton, buttons.firstChild);
         runCodeButton.addEventListener('click', () => {
@@ -362,7 +521,7 @@ aria-label="Show hidden lines"></button>';
         if (window.playground_copyable) {
             const copyCodeClipboardButton = document.createElement('button');
             copyCodeClipboardButton.className = 'clip-button';
-            copyCodeClipboardButton.innerHTML = '<i class="tooltiptext"></i>';
+            copyCodeClipboardButton.appendChild(createTooltipElement());
             copyCodeClipboardButton.title = 'Copy to clipboard';
             copyCodeClipboardButton.setAttribute('aria-label', copyCodeClipboardButton.title);
 
@@ -375,8 +534,7 @@ aria-label="Show hidden lines"></button>';
             undoChangesButton.className = 'reset-button';
             undoChangesButton.title = 'Undo changes';
             undoChangesButton.setAttribute('aria-label', undoChangesButton.title);
-            undoChangesButton.innerHTML +=
-                document.getElementById('fa-clock-rotate-left').innerHTML;
+            appendTemplateContent(undoChangesButton, 'fa-clock-rotate-left');
 
             buttons.insertBefore(undoChangesButton, buttons.firstChild);
 
@@ -404,10 +562,21 @@ aria-label="Show hidden lines"></button>';
         highlight: document.querySelector('#mdbook-highlight-css'),
     };
 
+    function getThemeButton(name) {
+        const element = document.getElementById('mdbook-theme-' + name);
+        if (element && element.tagName === 'BUTTON' && themePopup.contains(element)) {
+            return element;
+        }
+        return null;
+    }
+
     function showThemes() {
         themePopup.style.display = 'block';
         themeToggleButton.setAttribute('aria-expanded', true);
-        themePopup.querySelector('button#mdbook-theme-' + get_theme()).focus();
+        const button = getThemeButton(get_theme());
+        if (button) {
+            button.focus();
+        }
     }
 
     function updateThemeSelected() {
@@ -415,12 +584,14 @@ aria-label="Show hidden lines"></button>';
             el.classList.remove('theme-selected');
         });
         const selected = get_saved_theme() ?? 'default_theme';
-        let element = themePopup.querySelector('button#mdbook-theme-' + selected);
+        let element = getThemeButton(selected);
         if (element === null) {
             // Fall back in case there is no "Default" item.
-            element = themePopup.querySelector('button#mdbook-theme-' + get_theme());
+            element = getThemeButton(get_theme());
         }
-        element.classList.add('theme-selected');
+        if (element) {
+            element.classList.add('theme-selected');
+        }
     }
 
     function hideThemes() {
@@ -440,7 +611,11 @@ aria-label="Show hidden lines"></button>';
     }
 
     function delete_saved_theme() {
-        localStorage.removeItem('mdbook-theme');
+        try {
+            localStorage.removeItem('mdbook-theme');
+        } catch {
+            // ignore error.
+        }
     }
 
     function get_theme() {
@@ -744,13 +919,13 @@ aria-label="Show hidden lines"></button>';
 
         function next() {
             const nextButton = document.querySelector('.nav-chapters.next');
-            if (nextButton) {
+            if (nextButton && isSafeSameOriginUrl(nextButton.href)) {
                 window.location.href = nextButton.href;
             }
         }
         function prev() {
             const previousButton = document.querySelector('.nav-chapters.previous');
-            if (previousButton) {
+            if (previousButton && isSafeSameOriginUrl(previousButton.href)) {
                 window.location.href = previousButton.href;
             }
         }
@@ -758,6 +933,11 @@ aria-label="Show hidden lines"></button>';
             const container = document.getElementById('mdbook-help-container');
             const overlay = document.getElementById('mdbook-help-popup');
             container.style.display = 'flex';
+
+            const cleanup = () => {
+                container.removeEventListener('mousedown', mouseHandler);
+                document.removeEventListener('keydown', escapeKeyHandler, true);
+            };
 
             // Clicking outside the popup will dismiss it.
             const mouseHandler = event => {
@@ -769,7 +949,7 @@ aria-label="Show hidden lines"></button>';
                 }
                 event.preventDefault();
                 event.stopPropagation();
-                document.removeEventListener('mousedown', mouseHandler);
+                cleanup();
                 hideHelp();
             };
 
@@ -778,13 +958,12 @@ aria-label="Show hidden lines"></button>';
                 if (event.key === 'Escape') {
                     event.preventDefault();
                     event.stopPropagation();
-                    document.removeEventListener('keydown', escapeKeyHandler, true);
+                    cleanup();
                     hideHelp();
                 }
             };
             document.addEventListener('keydown', escapeKeyHandler, true);
-            document.getElementById('mdbook-help-container')
-                .addEventListener('mousedown', mouseHandler);
+            container.addEventListener('mousedown', mouseHandler);
         }
         function hideHelp() {
             document.getElementById('mdbook-help-container').style.display = 'none';
@@ -828,12 +1007,12 @@ aria-label="Show hidden lines"></button>';
     const clipButtons = document.querySelectorAll('.clip-button');
 
     function hideTooltip(elem) {
-        elem.firstChild.innerText = '';
+        elem.firstChild.textContent = '';
         elem.className = 'clip-button';
     }
 
     function showTooltip(elem, msg) {
-        elem.firstChild.innerText = msg;
+        elem.firstChild.textContent = msg;
         elem.className = 'clip-button tooltipped';
     }
 

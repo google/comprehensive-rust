@@ -81,6 +81,9 @@
 
   // Handle broadcast messages
   speakerNotesChannel.onmessage = (event) => {
+    if (event.origin && event.origin !== window.location.origin) {
+      return;
+    }
     if (detectWindowMode() == WindowMode.SpeakerNotes) {
       // Messages for the speaker notes window
       if (event.data == BroadcastMessage.Ping) {
@@ -127,19 +130,56 @@
     }
   }
 
+  const ValidNotesStates = new Set(Object.values(NotesState));
+
+  function isSafeSameOriginUrl(rawUrl) {
+    try {
+      const url = new URL(rawUrl, window.location.href);
+      const allowedProtocol =
+        url.protocol === "http:" ||
+        url.protocol === "https:" ||
+        (url.protocol === "file:" && window.location.protocol === "file:");
+      return allowedProtocol && url.origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  }
+
   // Get the state of the speaker note window.
   function getSpeakerNotesState() {
-    return window.localStorage["speakerNotes"] || NotesState.Closed;
+    try {
+      const stored = window.localStorage.getItem("speakerNotes");
+      if (stored && ValidNotesStates.has(stored)) {
+        return stored;
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+    return NotesState.Closed;
   }
 
   // Set the state of the speaker note window.
   function setSpeakerNotesState(state) {
-    if (window.localStorage["speakerNotes"] == state) {
-      // no change
+    if (!ValidNotesStates.has(state)) {
       return;
     }
-    window.localStorage["speakerNotes"] = state;
+    try {
+      if (window.localStorage.getItem("speakerNotes") == state) {
+        // no change
+        return;
+      }
+      window.localStorage.setItem("speakerNotes", state);
+    } catch {
+      // Ignore storage access errors.
+    }
     applyInlinePopupStyle();
+  }
+
+  function setIconFromTemplate(element, templateId) {
+    const template = document.getElementById(templateId);
+    if (template && template.content) {
+      element.replaceChildren(template.content.cloneNode(true));
+    }
   }
 
   // Create controls for a regular page.
@@ -154,7 +194,7 @@
     popIn.setAttribute("title", "Close speaker notes");
     popIn.setAttribute("aria-label", "Close speaker notes");
     popIn.classList.add("icon-button");
-    popIn.innerHTML = document.getElementById("fa-xmark").innerHTML;
+    setIconFromTemplate(popIn, "fa-xmark");
     popIn.addEventListener("click", (event) => {
       // Send a message to the speaker notes to close itself
       speakerNotesChannel.postMessage(BroadcastMessage.CloseNotes);
@@ -202,9 +242,7 @@
         );
       }
     });
-    popOut.innerHTML = document.getElementById(
-      "fa-arrow-up-right-from-square",
-    ).innerHTML;
+    setIconFromTemplate(popOut, "fa-arrow-up-right-from-square");
     summary.append(popOut);
   }
 
@@ -250,7 +288,7 @@
           pageLocation.hash = "";
           let a = document.createElement("a");
           a.setAttribute("href", pageLocation.href);
-          a.append(node.innerText);
+          a.append(node.textContent);
           h4.append("Speaker Notes for ", a);
           node.replaceWith(h4);
           i += 1;
@@ -265,22 +303,55 @@
     document
       .querySelectorAll('a[rel~="prev"], a[rel~="next"]')
       .forEach((elem) => {
-        elem.href += "#speaker-notes-open";
+        if (isSafeSameOriginUrl(elem.href)) {
+          const target = new URL(elem.href, window.location.href);
+          target.hash = "#speaker-notes-open";
+          elem.href = target.href;
+        }
       });
   }
 
   // This will fire on _other_ open windows when we change window.localStorage.
   window.addEventListener("storage", (event) => {
+    try {
+      if (event.storageArea !== window.localStorage) {
+        return;
+      }
+    } catch {
+      return;
+    }
     switch (event.key) {
       case "currentPage":
-        if (getSpeakerNotesState() == NotesState.Popup) {
+        if (
+          getSpeakerNotesState() == NotesState.Popup &&
+          typeof event.newValue === "string" &&
+          event.newValue.startsWith("/") &&
+          !event.newValue.startsWith("//") &&
+          !event.newValue.includes("\\")
+        ) {
           // We link all windows when we are showing speaker notes.
-          window.location.pathname = event.newValue;
+          try {
+            const target = new URL(event.newValue, window.location.href);
+            const allowedProtocol =
+              target.protocol === "http:" ||
+              target.protocol === "https:" ||
+              (target.protocol === "file:" &&
+                window.location.protocol === "file:");
+            if (allowedProtocol && target.origin === window.location.origin) {
+              window.location.pathname = target.pathname;
+            }
+          } catch {
+            // Ignore malformed storage values.
+          }
         }
         break;
     }
   });
-  window.localStorage["currentPage"] = window.location.pathname;
+  try {
+    window.localStorage.setItem("currentPage", window.location.pathname);
+  } catch {
+    // Ignore storage access errors.
+  }
 
   // apply the correct state for the window
   switch (detectWindowMode()) {
