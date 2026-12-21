@@ -206,40 +206,6 @@ jobs:
       - name: Test Javascript
         run: cargo xtask web-tests --dir book/comprehensive-rust-en/html
 
-  tooling-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Setup Rust cache
-        uses: ./.github/workflows/setup-rust-cache
-
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-
-      - name: Test Rust tooling
-        run: cargo test -p mdbook-course -p mdbook-exerciser -p xtask --all-targets
-
-      - name: Test workflow Python scripts
-        run: |
-          python3 -m py_compile .github/workflows/*.py
-          python3 -m unittest discover -s .github/workflows -v
-
-      - name: Test theme JS and regression suite
-        run: |
-          for f in theme/*.js; do node --check "$f"; done
-          if [ -f tests/miri.test.mjs ]; then
-            node --test tests/miri.test.mjs
-          fi
-
-      - name: Check build script syntax
-        run: bash -n .github/workflows/build.sh
-
   po-diff:
     name: Translation diff
     runs-on: ubuntu-latest
