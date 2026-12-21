@@ -36,11 +36,22 @@ runs:
       shell: bash
       run: |
         sudo apt-get update
-        echo "APT_UPDATED=true" >> $GITHUB_ENV
+        echo "APT_UPDATED=true" >> "$GITHUB_ENV"
 
     - name: Installing ${{ inputs.packages }}
       shell: bash
       run: |
-        sudo apt-get install --quiet --yes --no-install-recommends ${INPUTS_PACKAGES}
+        IFS=$' \t\n' read -r -d '' -a packages <<< "$INPUTS_PACKAGES" || true
+        if [ "${#packages[@]}" -eq 0 ]; then
+          echo "No packages specified" >&2
+          exit 1
+        fi
+        for pkg in "${packages[@]}"; do
+          if [[ "$pkg" == -* ]]; then
+            echo "Invalid package name: $pkg" >&2
+            exit 1
+          fi
+        done
+        sudo apt-get install --quiet --yes --no-install-recommends -- "${packages[@]}"
       env:
         INPUTS_PACKAGES: ${{ inputs.packages }}
