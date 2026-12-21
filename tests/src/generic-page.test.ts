@@ -6,6 +6,30 @@ describe("Generic page", () => {
     await browser.url("/");
   });
 
+  it("should describe the chapter hierarchy in structured data", async () => {
+    await browser.url("/running-the-course/course-structure.html");
+    const script = await $('head script[type="application/ld+json"]');
+    const data = JSON.parse(await script.getProperty("textContent"));
+    expect(data).toEqual({
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          position: 1,
+          name: "Running the Course",
+          item: "https://google.github.io/comprehensive-rust/running-the-course.html",
+        },
+        {
+          "@type": "ListItem",
+          position: 2,
+          name: "Course Structure",
+          item: "https://google.github.io/comprehensive-rust/running-the-course/course-structure.html",
+        },
+      ],
+    });
+  });
+
   it("should have the default_theme light or navy", async () => {
     const html = await $("html");
     const className = await html.getAttribute("class");
