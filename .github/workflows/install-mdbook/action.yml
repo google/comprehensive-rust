@@ -37,6 +37,10 @@ runs:
 
     - name: Install mdbook-pandoc
       run: |
-        curl -LsSf https://github.com/jgm/pandoc/releases/download/3.7.0.1/pandoc-3.7.0.1-linux-amd64.tar.gz | tar zxf -
-        echo "$PWD/pandoc-3.7.0.1/bin" >> $GITHUB_PATH
+        archive="$RUNNER_TEMP/pandoc.tar.gz"
+        curl -LsSf -o "$archive" https://github.com/jgm/pandoc/releases/download/3.7.0.1/pandoc-3.7.0.1-linux-amd64.tar.gz
+        echo "73824100c139dfa5917a45974513d6dbdaf03658424000ddef8c4b0cde7cce88  $archive" | sha256sum -c -
+        mkdir -p "$RUNNER_TEMP/pandoc"
+        tar zxf "$archive" -C "$RUNNER_TEMP/pandoc"
+        echo "$RUNNER_TEMP/pandoc/pandoc-3.7.0.1/bin" >> "$GITHUB_PATH"
       shell: bash
