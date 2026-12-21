@@ -1,46 +1,74 @@
 (function savePlaygrounds() {
   function setCodeToPlayground() {
-    var codes = JSON.parse(
-      localStorage.getItem(`${window.location.href}₹code`),
-    );
-    if (codes) {
-      var i = 0;
+    let codes = null;
+    try {
+      codes = JSON.parse(localStorage.getItem(`${window.location.href}₹code`));
+    } catch {
+      return;
+    }
+    if (Array.isArray(codes) && window.ace) {
+      let i = 0;
       Array.from(document.querySelectorAll(".playground")).forEach(
         function (pre_block) {
           let code_block = pre_block.querySelector("code");
-          let editor = window.ace.edit(code_block);
-          editor.setValue(codes[i]);
-          editor.clearSelection();
+          if (!code_block || !code_block.classList.contains("editable")) {
+            return;
+          }
+          if (
+            Object.prototype.hasOwnProperty.call(codes, i) &&
+            typeof codes[i] === "string"
+          ) {
+            let editor = window.ace.edit(code_block);
+            editor.setValue(codes[i]);
+            editor.clearSelection();
+          }
           i += 1;
         },
       );
     }
   }
   function getCodeFromPlayground() {
-    var codes = [];
+    if (!window.ace) {
+      return;
+    }
+    let codes = [];
     Array.from(document.querySelectorAll(".playground")).forEach(
       function (pre_block) {
         let code_block = pre_block.querySelector("code");
-        let editor = window.ace.edit(code_block);
-        let code = editor.getValue();
-        codes.push(code);
+        if (code_block && code_block.classList.contains("editable")) {
+          let editor = window.ace.edit(code_block);
+          let code = editor.getValue();
+          codes.push(code);
+        }
       },
     );
-    localStorage.setItem(`${window.location.href}₹code`, JSON.stringify(codes));
+    try {
+      localStorage.setItem(
+        `${window.location.href}₹code`,
+        JSON.stringify(codes),
+      );
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
   }
   setCodeToPlayground();
   addEventListener("pagehide", getCodeFromPlayground);
 })();
 
 function resetPlaygroundsClicked() {
-  let keys = [];
-  for (var i = 0, len = localStorage.length; i < len; i++) {
-    if (localStorage.key(i).includes("₹code")) {
-      keys.push(localStorage.key(i));
+  try {
+    let keys = [];
+    for (let i = 0, len = localStorage.length; i < len; i++) {
+      let key = localStorage.key(i);
+      if (key && key.includes("₹code")) {
+        keys.push(key);
+      }
     }
-  }
-  for (let j = 0; j < keys.length; j++) {
-    localStorage.removeItem(keys[j]);
+    for (let j = 0; j < keys.length; j++) {
+      localStorage.removeItem(keys[j]);
+    }
+  } catch {
+    // Ignore storage access errors.
   }
 }
 window.resetPlaygroundsClicked = resetPlaygroundsClicked;

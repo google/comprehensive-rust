@@ -21,11 +21,19 @@
 
   const turnOff = () => {
     redBox.style.display = "none";
-    sessionStorage.removeItem(storageKey);
+    try {
+      sessionStorage.removeItem(storageKey);
+    } catch {
+      // Ignore storage access errors.
+    }
   };
 
   const turnOn = () => {
-    sessionStorage.setItem(storageKey, "true");
+    try {
+      sessionStorage.setItem(storageKey, "true");
+    } catch {
+      // Ignore storage access errors.
+    }
     redBox.style.display = "block";
   };
 
@@ -51,11 +59,18 @@
   const searchParams = new URLSearchParams(window.location.search);
   const showRedBoxParam = searchParams.get("show-red-box");
 
+  let storedRedBox = null;
+  try {
+    storedRedBox = sessionStorage.getItem(storageKey);
+  } catch {
+    // Ignore storage access errors.
+  }
+
   if (showRedBoxParam === "true") {
     turnOn();
   } else if (showRedBoxParam === "false") {
     turnOff();
-  } else if (sessionStorage.getItem(storageKey) === "true") {
+  } else if (storedRedBox === "true") {
     turnOn();
   }
 })();

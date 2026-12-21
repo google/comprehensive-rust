@@ -1,6 +1,15 @@
 import { $, browser } from "@wdio/globals";
 
+const PLAYGROUND_MOCK_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Content-Type": "application/json",
+};
+
 export default class Playground {
+  private static sharedMock?: WebdriverIO.Mock;
+
   /**
    * stores a playground mock
    */
@@ -42,9 +51,17 @@ export default class Playground {
    * generate a new mock for the playground that overrides playground requests
    */
   async mock_new() {
-    return browser.mock("https://play.rust-lang.org/execute", {
-      method: "post",
-    });
+    if (!Playground.sharedMock) {
+      // Intercept without a method filter so CORS preflight OPTIONS requests
+      // are also fulfilled directly with CORS headers (Chrome 158+ /
+      // WebdriverIO #16498 strips headers on pass-through BiDi mocks). Reuse
+      // one intercept per session because WDIO 9.5.3 keeps prior
+      // responseStarted listeners attached across mocks.
+      Playground.sharedMock = await browser.mock(
+        "https://play.rust-lang.org/execute",
+      );
+    }
+    return Playground.sharedMock;
   }
 
   /**
@@ -61,7 +78,6 @@ export default class Playground {
   async mock_success(stdout: string) {
     this.mock = await this.mock_new();
 
-    // be aware that there is a still a preflight OPTIONS request
     this.mock.respond(
       {
         success: true,
@@ -71,9 +87,8 @@ export default class Playground {
           "   Compiling playground v0.0.1 (/playground)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.62s\n     Running `target/debug/playground`\n",
       },
       {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-        },
+        statusCode: 200,
+        headers: PLAYGROUND_MOCK_HEADERS,
         fetchResponse: false,
       },
     );
@@ -86,7 +101,6 @@ export default class Playground {
     // mock the response so this test does not rely on the playground backend to be working
     this.mock = await this.mock_new();
 
-    // be aware that there is a still a preflight OPTIONS request
     this.mock.respond(
       {
         success: false,
@@ -96,9 +110,8 @@ export default class Playground {
           '   Compiling playground v0.0.1 (/playground)\nerror: expected one of `->`, `where`, or `{`, found `}`\n --> src/main.rs:5:1\n  |\n4 |     fn fail()\n  |        ----  - expected one of `->`, `where`, or `{`\n  |        |\n  |        while parsing this `fn`\n5 | }\n  | ^ unexpected token\n\nerror: free function without a body\n --> src/main.rs:4:5\n  |\n4 |     fn fail()\n  |     ^^^^^^^^^- help: provide a definition for the function: `{ <body> }`\n\nerror: could not compile `playground` (bin "playground") due to 2 previous errors\n',
       },
       {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-        },
+        statusCode: 200,
+        headers: PLAYGROUND_MOCK_HEADERS,
         fetchResponse: false,
       },
     );

@@ -3,23 +3,148 @@
 //   on `no_run` blocks.
 // - Run with optimizations (release mode), via https://play.rust-lang.org/execute.
 (function () {
-  if (!window.location.pathname.includes("/everyday-unsafe/")) {
+  "use strict";
+
+  if (
+    !window.location.pathname.includes("/everyday-unsafe/") ||
+    window.location.hash === "#speaker-notes-open"
+  ) {
     return;
   }
 
-  function fetchWithTimeout(url, options, timeout) {
+  const PLAYGROUND_ORIGIN = "https://play.rust-lang.org";
+  const ALLOWED_ENDPOINTS = new Set(["miri", "execute"]);
+  const activeRequests = new WeakMap();
+
+  function buildPlaygroundUrl(endpoint) {
+    if (!ALLOWED_ENDPOINTS.has(endpoint)) {
+      throw new Error("Invalid playground endpoint");
+    }
+    const url = new URL("/" + endpoint, PLAYGROUND_ORIGIN);
+    if (url.origin !== PLAYGROUND_ORIGIN || url.protocol !== "https:") {
+      throw new Error("Invalid playground endpoint");
+    }
+    return url.href;
+  }
+
+  function fetchWithTimeout(url, options, timeout, controller = null) {
+    const activeController =
+      controller ||
+      (typeof AbortController === "function" ? new AbortController() : null);
+    const fetchOptions = Object.assign(
+      {
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      },
+      options,
+      activeController ? { signal: activeController.signal } : {},
+    );
+    let timerId;
+    const clearTimer = () => clearTimeout(timerId);
+    if (activeController && activeController.signal) {
+      activeController.signal.addEventListener("abort", clearTimer, {
+        once: true,
+      });
+    }
+    const timeoutPromise = new Promise((_, reject) => {
+      timerId = setTimeout(() => {
+        if (activeController) {
+          activeController.abort();
+        }
+        reject(new Error("timeout"));
+      }, timeout);
+    });
     return Promise.race([
-      fetch(url, options),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("timeout")), timeout),
-      ),
-    ]);
+      fetch(url, fetchOptions).then((response) => {
+        if (!response.ok) {
+          throw new Error("HTTP " + response.status);
+        }
+        return response;
+      }),
+      timeoutPromise,
+    ]).finally(() => {
+      clearTimeout(timerId);
+      if (activeController && activeController.signal) {
+        activeController.signal.removeEventListener("abort", clearTimer);
+      }
+    });
+  }
+
+  const PLAYGROUND_RUN_EVENT = "mdbook-playground-run";
+  const observedBlocks = new WeakSet();
+
+  function registerCancelListener(preBlock) {
+    if (
+      observedBlocks.has(preBlock) ||
+      typeof preBlock.addEventListener !== "function"
+    ) {
+      return;
+    }
+    observedBlocks.add(preBlock);
+    preBlock.addEventListener(PLAYGROUND_RUN_EVENT, (event) => {
+      const current = activeRequests.get(preBlock);
+      if (!current || (event && event.detail === current.token)) {
+        return;
+      }
+      if (current.controller) {
+        current.controller.abort();
+      }
+      activeRequests.set(preBlock, {
+        controller: null,
+        seq: current.seq + 1,
+        token: null,
+      });
+    });
+  }
+
+  function cancelPendingRequest(preBlock) {
+    const prev = activeRequests.get(preBlock);
+    const nextSeq = prev ? prev.seq + 1 : 1;
+    if (prev && prev.controller) {
+      prev.controller.abort();
+    }
+    activeRequests.set(preBlock, {
+      controller: null,
+      seq: nextSeq,
+      token: null,
+    });
+    return nextSeq;
+  }
+
+  function startRequest(preBlock) {
+    registerCancelListener(preBlock);
+    const seq = cancelPendingRequest(preBlock);
+    const token = {};
+    const controller =
+      typeof AbortController === "function" ? new AbortController() : null;
+    activeRequests.set(preBlock, { controller, seq, token });
+    if (
+      typeof CustomEvent === "function" &&
+      typeof preBlock.dispatchEvent === "function"
+    ) {
+      preBlock.dispatchEvent(
+        new CustomEvent(PLAYGROUND_RUN_EVENT, { detail: token }),
+      );
+    }
+    return { controller, seq };
+  }
+
+  function isCurrentRequest(preBlock, seq) {
+    const current = activeRequests.get(preBlock);
+    return Boolean(current && current.seq === seq);
   }
 
   // Matches the request book.js builds for "Run".
   function baseParams(preBlock) {
-    const classes = preBlock.querySelector("code").classList;
+    const codeBlock = preBlock.querySelector("code");
+    if (!codeBlock || typeof playground_text !== "function") {
+      return null;
+    }
+    const classes = codeBlock.classList;
     let code = playground_text(preBlock);
+    if (typeof code !== "string") {
+      return null;
+    }
     if (!classes.contains("warnunused")) {
       code = "#![allow(unused)] " + code;
     }
@@ -55,14 +180,16 @@
   }
 
   function run(preBlock, endpoint, params, label) {
+    const url = buildPlaygroundUrl(endpoint);
+    const { controller, seq } = startRequest(preBlock);
     const { stdout, stderr } = resultBlocks(preBlock);
-    stdout.innerText = label + "...";
+    stdout.textContent = label + "...";
     stdout.classList.remove("result-no-output");
-    stderr.innerText = "";
+    stderr.textContent = "";
     stderr.classList.add("hidden");
 
     fetchWithTimeout(
-      "https://play.rust-lang.org/" + endpoint,
+      url,
       {
         headers: { "Content-Type": "application/json" },
         method: "POST",
@@ -70,57 +197,99 @@
         body: JSON.stringify(params),
       },
       60000,
+      controller,
     )
-      .then((response) => response.json())
       .then((response) => {
-        if (response.error) {
-          stdout.innerText = response.error;
+        if (!isCurrentRequest(preBlock, seq)) {
+          return null;
+        }
+        return response.json();
+      })
+      .then((response) => {
+        if (!isCurrentRequest(preBlock, seq)) {
           return;
         }
-        if (response.stdout.trim() === "") {
-          stdout.innerText = "No output";
+        if (
+          !response ||
+          typeof response !== "object" ||
+          Array.isArray(response)
+        ) {
+          throw new Error("Invalid playground response");
+        }
+        const responseError =
+          typeof response.error === "string" ? response.error : "";
+        if (responseError !== "") {
+          stdout.textContent = responseError;
+          stdout.classList.remove("result-no-output");
+          return;
+        }
+        const responseStdout =
+          typeof response.stdout === "string" ? response.stdout : "";
+        if (responseStdout.trim() === "") {
+          stdout.textContent = "No output";
           stdout.classList.add("result-no-output");
         } else {
-          stdout.innerText = response.stdout;
+          stdout.textContent = responseStdout;
+          stdout.classList.remove("result-no-output");
         }
         // Trim the Compiling/Finished/Running lines, as book.js does.
-        let out = response.stderr.replace(
-          /^\s+Compiling(.+)\s+Finished(.+)\s+Running(.+)\n/,
-          "",
-        );
-        if (
-          out.includes("error: memory leaked") &&
-          !out.includes("Undefined Behavior")
-        ) {
-          out = "Remember: Leaking is not UB. Sound code can leak.\n\n" + out;
+        const compileMsgRegex =
+          /^[ \t]+Compiling [^\n]+\n[ \t]+Finished [^\n]+\n[ \t]+Running [^\n]+\n/;
+        const rawStderr =
+          typeof response.stderr === "string" ? response.stderr : "";
+        let out = rawStderr.replace(compileMsgRegex, "");
+        if (endpoint === "miri") {
+          if (
+            out.includes("error: memory leaked") &&
+            !out.includes("Undefined Behavior")
+          ) {
+            out = "Remember: Leaking is not UB. Sound code can leak.\n\n" + out;
+          }
+          if (out.includes("can't call foreign function")) {
+            out =
+              "Miri can't run C code, so it can't check this call.\n\n" + out;
+          }
         }
-        if (out.includes("can't call foreign function")) {
-          out = "Miri can't run C code, so it can't check this call.\n\n" + out;
-        }
+        const codeBlock = preBlock.querySelector("code");
         if (
           out.includes("could not compile") &&
-          preBlock.querySelector("code").classList.contains("compile_fail")
+          codeBlock &&
+          codeBlock.classList.contains("compile_fail")
         ) {
           out = "As intended, this example doesn't compile.\n\n" + out;
         }
         if (out.trim() !== "") {
           stderr.classList.remove("hidden");
-          stderr.innerText = out;
+          stderr.textContent = out;
         }
       })
       .catch((error) => {
-        stdout.innerText = "Playground Communication: " + error.message;
+        if (!isCurrentRequest(preBlock, seq)) {
+          return;
+        }
+        const message =
+          error && typeof error.message === "string"
+            ? error.message
+            : String(error);
+        stdout.textContent = "Playground Communication: " + message;
+        stdout.classList.remove("result-no-output");
       });
   }
 
   function miri(preBlock) {
     const params = baseParams(preBlock);
+    if (!params) {
+      return;
+    }
     params.aliasingModel = "tree";
     run(preBlock, "miri", params, "Running Miri (Tree Borrows)");
   }
 
   function runRelease(preBlock) {
     const params = baseParams(preBlock);
+    if (!params) {
+      return;
+    }
     Object.assign(params, {
       backtrace: true,
       channel: params.code.includes("#![feature") ? "nightly" : "stable",
@@ -132,21 +301,33 @@
 
   function makeButton(className, title, icon, onClick) {
     const button = document.createElement("button");
+    button.type = "button";
     button.className = className;
     button.title = title;
     button.setAttribute("aria-label", title);
     const template = document.getElementById(icon);
-    button.innerHTML = template ? template.innerHTML : title;
+    const isTemplate =
+      typeof HTMLTemplateElement !== "undefined"
+        ? template instanceof HTMLTemplateElement
+        : Boolean(template && template.tagName === "TEMPLATE");
+    if (isTemplate && template.content) {
+      button.replaceChildren(template.content.cloneNode(true));
+    } else {
+      button.textContent = title;
+    }
     button.addEventListener("click", onClick);
     return button;
   }
 
   for (const preBlock of document.querySelectorAll(".playground")) {
     const playButton = preBlock.querySelector(".play-button");
-    if (!playButton) {
+    const code = preBlock.querySelector("code");
+    if (!playButton || !code) {
       continue;
     }
-    const code = preBlock.querySelector("code");
+    playButton.addEventListener("click", () => {
+      cancelPendingRequest(preBlock);
+    });
     const miriButton = makeButton(
       "miri-button",
       "Run with Miri (Tree Borrows)",
@@ -172,10 +353,12 @@
       releaseButton.hidden = !shown;
     };
     sync();
-    new MutationObserver(sync).observe(playButton, {
-      attributes: true,
-      attributeFilter: ["class", "hidden"],
-    });
+    if (typeof MutationObserver === "function") {
+      new MutationObserver(sync).observe(playButton, {
+        attributes: true,
+        attributeFilter: ["class", "hidden"],
+      });
+    }
 
     if (window.ace && code.classList.contains("editable")) {
       window.ace.edit(code).commands.addCommand({

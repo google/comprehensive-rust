@@ -37,8 +37,9 @@
 //! top-level item are treated as further slides in the same segment.
 
 use crate::frontmatter::{Frontmatter, split_frontmatter};
-use crate::markdown::{Table, duration};
+use crate::markdown::{Table, duration, sanitize_inline_text};
 use mdbook_preprocessor::book::{Book, BookItem, Chapter};
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::PathBuf;
 
@@ -52,6 +53,9 @@ const BREAK_DURATION: u64 = 10;
 #[derive(Default, Debug)]
 pub struct Courses {
     pub courses: Vec<Course>,
+    course_index: HashMap<String, usize>,
+    slide_index: HashMap<PathBuf, (usize, usize, usize, usize)>,
+    indexed: bool,
 }
 
 /// A Course is the level of content at which students enroll.
@@ -103,6 +107,8 @@ impl Courses {
     /// frontmatter is stripped from each slide.
     pub fn extract_structure(mut book: Book) -> anyhow::Result<(Self, Book)> {
         let mut courses = Courses::default();
+        let mut course_indices: HashMap<String, usize> = HashMap::new();
+        let mut session_indices: Vec<HashMap<String, usize>> = Vec::new();
         let mut current_course_name = None;
         let mut current_session_name = None;
 
@@ -143,33 +149,70 @@ impl Courses {
             if let (Some(course_name), Some(session_name)) =
                 (&current_course_name, &current_session_name)
             {
-                let course = courses.course_mut(course_name);
-                let session = course.session_mut(session_name);
-                session.target_minutes += frontmatter.target_minutes.unwrap_or(0);
+                let course_idx = match course_indices.get(course_name).copied() {
+                    Some(idx) => idx,
+                    None => {
+                        let idx = courses.courses.len();
+                        courses.courses.push(Course::new(course_name));
+                        course_indices.insert(course_name.clone(), idx);
+                        session_indices.push(HashMap::new());
+                        idx
+                    }
+                };
+                let course = &mut courses.courses[course_idx];
+                let sess_map = &mut session_indices[course_idx];
+                let session_idx = match sess_map.get(session_name).copied() {
+                    Some(idx) => idx,
+                    None => {
+                        let idx = course.sessions.len();
+                        course.sessions.push(Session::new(session_name));
+                        sess_map.insert(session_name.clone(), idx);
+                        idx
+                    }
+                };
+                let session = &mut course.sessions[session_idx];
+                session.target_minutes = session
+                    .target_minutes
+                    .saturating_add(frontmatter.target_minutes.unwrap_or(0));
                 session.add_segment(frontmatter, chapter)?;
             }
         }
+        courses.course_index = course_indices;
+        courses.rebuild_slide_index();
         Ok((courses, book))
     }
 
-    /// Get a reference to a course, adding a new one if none by this name
-    /// exists.
-    fn course_mut(&mut self, name: impl AsRef<str>) -> &mut Course {
-        let name = name.as_ref();
-        if let Some(found_idx) =
-            self.courses.iter().position(|course| course.name == name)
-        {
-            return &mut self.courses[found_idx];
+    fn rebuild_slide_index(&mut self) {
+        self.slide_index.clear();
+        for (ci, course) in self.courses.iter().enumerate() {
+            for (si, session) in course.sessions.iter().enumerate() {
+                for (segi, segment) in session.segments.iter().enumerate() {
+                    for (sli, slide) in segment.slides.iter().enumerate() {
+                        for path in &slide.source_paths {
+                            self.slide_index
+                                .entry(path.clone())
+                                .or_insert((ci, si, segi, sli));
+                        }
+                    }
+                }
+            }
         }
-        let course = Course::new(name);
-        self.courses.push(course);
-        self.courses.last_mut().unwrap()
+        self.indexed = true;
     }
 
     /// Find a course by name.
     pub fn find_course(&self, name: impl AsRef<str>) -> Option<&Course> {
         let name = name.as_ref();
-        self.courses.iter().find(|c| c.name == name)
+        if let Some(&idx) = self.course_index.get(name)
+            && let Some(course) = self.courses.get(idx)
+            && course.name == name
+        {
+            return Some(course);
+        }
+        if !self.indexed {
+            return self.courses.iter().find(|c| c.name == name);
+        }
+        None
     }
 
     /// Find the slide generated from the given Chapter within these courses,
@@ -180,12 +223,24 @@ impl Courses {
     ) -> Option<(&Course, &Session, &Segment, &Slide)> {
         let source_path = chapter.source_path.as_ref()?;
 
-        for course in self {
-            for session in course {
-                for segment in session {
-                    for slide in segment {
-                        if slide.source_paths.contains(source_path) {
-                            return Some((course, session, segment, slide));
+        if let Some(&(ci, si, segi, sli)) = self.slide_index.get(source_path)
+            && let Some(course) = self.courses.get(ci)
+            && let Some(session) = course.sessions.get(si)
+            && let Some(segment) = session.segments.get(segi)
+            && let Some(slide) = segment.slides.get(sli)
+            && slide.source_paths.contains(source_path)
+        {
+            return Some((course, session, segment, slide));
+        }
+
+        if !self.indexed {
+            for course in self {
+                for session in course {
+                    for segment in session {
+                        for slide in segment {
+                            if slide.source_paths.contains(source_path) {
+                                return Some((course, session, segment, slide));
+                            }
                         }
                     }
                 }
@@ -210,27 +265,13 @@ impl Course {
         Course { name: name.into(), ..Default::default() }
     }
 
-    /// Get a reference to a session, adding a new one if none by this name
-    /// exists.
-    fn session_mut(&mut self, name: impl AsRef<str>) -> &mut Session {
-        let name = name.as_ref();
-        if let Some(found_idx) =
-            self.sessions.iter().position(|session| session.name == name)
-        {
-            return &mut self.sessions[found_idx];
-        }
-        let session = Session::new(name);
-        self.sessions.push(session);
-        self.sessions.last_mut().unwrap()
-    }
-
     /// Return the total duration of this course, as the sum of all segment
     /// durations.
     ///
     /// This includes breaks between segments, but does not count time between
     /// between sessions.
     pub fn minutes(&self) -> u64 {
-        self.into_iter().map(|s| s.minutes()).sum()
+        self.into_iter().map(|s| s.minutes()).fold(0, u64::saturating_add)
     }
 
     /// Return the target duration of this course, as the sum of all segment
@@ -239,7 +280,7 @@ impl Course {
     /// This includes breaks between segments, but does not count time between
     /// sessions.
     pub fn target_minutes(&self) -> u64 {
-        self.into_iter().map(|s| s.target_minutes()).sum()
+        self.into_iter().map(|s| s.target_minutes()).fold(0, u64::saturating_add)
     }
 
     /// Generate a Markdown schedule for this course, for placement at the given
@@ -250,7 +291,7 @@ impl Course {
             writeln!(
                 &mut outline,
                 " * {} ({}, including breaks)\n",
-                session.name,
+                sanitize_inline_text(&session.name),
                 duration(session.minutes())
             )
             .unwrap();
@@ -324,14 +365,16 @@ impl Session {
 
     /// Return the total duration of this session.
     pub fn minutes(&self) -> u64 {
-        let instructional_time: u64 = self.into_iter().map(|s| s.minutes()).sum();
+        let instructional_time: u64 =
+            self.into_iter().map(|s| s.minutes()).fold(0, u64::saturating_add);
         if instructional_time == 0 {
             return instructional_time;
         }
-        let breaks = (self.into_iter().filter(|s| s.minutes() > 0).count() - 1)
-            as u64
-            * BREAK_DURATION;
-        instructional_time + breaks
+        let breaks =
+            (self.into_iter().filter(|s| s.minutes() > 0).count().saturating_sub(1)
+                as u64)
+                .saturating_mul(BREAK_DURATION);
+        instructional_time.saturating_add(breaks)
     }
 
     /// Return the target duration of this session.
@@ -376,7 +419,7 @@ impl Segment {
     /// Return the total duration of this segment (the sum of the durations of
     /// the enclosed slides).
     pub fn minutes(&self) -> u64 {
-        self.into_iter().map(|s| s.minutes()).sum()
+        self.into_iter().map(|s| s.minutes()).fold(0, u64::saturating_add)
     }
 
     pub fn outline(&self) -> String {
@@ -413,7 +456,7 @@ impl Slide {
     }
 
     fn add_frontmatter(&mut self, frontmatter: &Frontmatter) {
-        self.minutes += frontmatter.minutes.unwrap_or(0);
+        self.minutes = self.minutes.saturating_add(frontmatter.minutes.unwrap_or(0));
     }
 
     fn push_source_path(&mut self, source_path: &Option<PathBuf>) {
@@ -454,5 +497,121 @@ impl Slide {
     /// Return the total duration of this slide.
     pub fn minutes(&self) -> u64 {
         self.minutes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schedule_sanitizes_session_and_segment_names() {
+        let course = Course {
+            name: "Fundamentals".into(),
+            sessions: vec![Session {
+                name: "Day 1\n## Injected\x1b[31m".into(),
+                segments: vec![Segment {
+                    name: "Intro | Break\nRow".into(),
+                    slides: vec![Slide {
+                        name: "Slide 1".into(),
+                        minutes: 10,
+                        source_paths: vec![],
+                    }],
+                }],
+                target_minutes: 10,
+            }],
+        };
+
+        let rendered = course.schedule();
+        assert!(
+            rendered.contains(
+                " * Day 1 ## Injected[31m (10 minutes, including breaks)\n"
+            )
+        );
+        assert!(rendered.contains("| Intro \\| Break Row | 10 minutes |\n"));
+        assert!(!rendered.contains('\x1b'));
+    }
+
+    #[test]
+    fn find_slide_preserves_first_match_for_parent_subchapter_and_duplicate() {
+        let mut book = Book::new();
+        let mut seg1 = Chapter::new(
+            "Segment 1",
+            "---\ncourse: Rust\nsession: Morning\nminutes: 5\n---\n# Seg 1\n".into(),
+            "seg1.md",
+            vec![],
+        );
+        let mut slide_parent = Chapter::new(
+            "Parent Slide",
+            "---\nminutes: 10\n---\n# Parent\n".into(),
+            "shared.md",
+            vec![],
+        );
+        slide_parent.sub_items.push(BookItem::Chapter(Chapter::new(
+            "Sub Slide",
+            "---\nminutes: 3\n---\n# Sub\n".into(),
+            "sub.md",
+            vec![],
+        )));
+        seg1.sub_items.push(BookItem::Chapter(slide_parent));
+
+        let seg2 = Chapter::new(
+            "Segment 2",
+            "---\nminutes: 7\n---\n# Seg 2\n".into(),
+            "shared.md",
+            vec![],
+        );
+
+        book.items.push(BookItem::Chapter(seg1));
+        book.items.push(BookItem::Chapter(seg2));
+
+        let (courses, _) = Courses::extract_structure(book).unwrap();
+
+        let parent_lookup = Chapter::new("", String::new(), "shared.md", vec![]);
+        let (c, s, seg, slide) = courses.find_slide(&parent_lookup).unwrap();
+        assert_eq!(c.name, "Rust");
+        assert_eq!(s.name, "Morning");
+        assert_eq!(seg.name, "Segment 1");
+        assert_eq!(slide.name, "Parent Slide");
+        assert!(!slide.is_sub_chapter(&parent_lookup));
+
+        let sub_lookup = Chapter::new("", String::new(), "sub.md", vec![]);
+        let (_, _, seg, slide) = courses.find_slide(&sub_lookup).unwrap();
+        assert_eq!(seg.name, "Segment 1");
+        assert_eq!(slide.name, "Parent Slide");
+        assert!(slide.is_sub_chapter(&sub_lookup));
+
+        let missing = Chapter::new("", String::new(), "missing.md", vec![]);
+        assert!(courses.find_slide(&missing).is_none());
+    }
+
+    #[test]
+    fn find_slide_handles_many_chapters_efficiently() {
+        let mut book = Book::new();
+        let total = 2_000usize;
+        for i in 0..total {
+            let content = format!(
+                "---\ncourse: Course-{}\nsession: Session-{}\nminutes: 1\n---\n# Slide {i}\n",
+                i % 20,
+                i % 50
+            );
+            book.items.push(BookItem::Chapter(Chapter::new(
+                &format!("Slide {i}"),
+                content,
+                format!("slides/slide-{i}.md"),
+                vec![],
+            )));
+        }
+
+        let (courses, book) = Courses::extract_structure(book).unwrap();
+        let mut found = 0usize;
+        for item in &book.items {
+            if let BookItem::Chapter(chapter) = item {
+                let (_, _, _, slide) = courses.find_slide(chapter).unwrap();
+                assert_eq!(slide.name, chapter.name);
+                found += 1;
+            }
+        }
+        assert_eq!(found, total);
     }
 }

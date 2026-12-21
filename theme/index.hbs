@@ -83,11 +83,11 @@
                 let theme = localStorage.getItem('mdbook-theme');
                 let sidebar = localStorage.getItem('mdbook-sidebar');
 
-                if (theme.startsWith('"') && theme.endsWith('"')) {
+                if (theme && theme.startsWith('"') && theme.endsWith('"')) {
                     localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
                 }
 
-                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                if (sidebar && sidebar.startsWith('"') && sidebar.endsWith('"')) {
                     localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
                 }
             } catch (e) { }
@@ -98,7 +98,7 @@
             const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
             let theme;
             try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
-            if (theme === null || theme === undefined) { theme = default_theme; }
+            if (!theme || !/^[A-Za-z0-9_-]+$/.test(theme)) { theme = default_theme; }
             const html = document.documentElement;
             html.classList.remove('{{ default_theme }}')
             html.classList.add(theme);
@@ -202,32 +202,58 @@
                               <a id="uk">Ukrainian (українська)</a>
                           </button></li>
                         </ul>
-                        <script>
+                        <script data-language="{{ language }}" data-path-to-root="{{ path_to_root }}" data-path="{{ path }}">
+                          const langScriptData = document.currentScript.dataset;
+                          const currentLang = langScriptData.language;
                           let langToggle = document.getElementById("language-toggle");
                           let langList = document.getElementById("language-list");
                           langToggle.addEventListener("click", (event) => {
                               langList.style.display = langList.style.display == "block" ? "none" : "block";
                           });
-                          let selectedLang = document.getElementById("{{ language }}");
+                          let selectedLang = Array.from(langList.querySelectorAll("a")).find(
+                              (lang) => lang.id === currentLang
+                          );
                           if (selectedLang) {
                               selectedLang.parentNode.classList.add("theme-selected");
                           }
 
                           // The path to the root, taking the current
                           // language into account.
-                          {{#if (eq language "en")}}
-                          let full_path_to_root = "{{ path_to_root }}";
-                          {{else}}
-                          let full_path_to_root = "{{ path_to_root }}../";
-                          {{/if}}
+                          let full_path_to_root = currentLang === "en"
+                              ? langScriptData.pathToRoot
+                              : `${langScriptData.pathToRoot}../`;
                           // The page path (mdbook only gives us
                           // access to the path to the Markdown file).
-                          let path = "{{ path }}".replace(/\.md$/, ".html");
+                          let path = langScriptData.path.replace(/\.md$/, ".html");
+                          function resolveSafeSameOriginUrl(rawUrl) {
+                              try {
+                                  let targetUrl = new URL(rawUrl, window.location.href);
+                                  let allowedProtocol =
+                                      targetUrl.protocol === "http:" ||
+                                      targetUrl.protocol === "https:" ||
+                                      (targetUrl.protocol === "file:" &&
+                                          window.location.protocol === "file:");
+                                  if (
+                                      allowedProtocol &&
+                                      targetUrl.origin === window.location.origin
+                                  ) {
+                                      return targetUrl;
+                                  }
+                              } catch {
+                                  // Ignore invalid navigation targets.
+                              }
+                              return null;
+                          }
                           for (let lang of langList.querySelectorAll("a")) {
-                              if (lang.id == "en") {
-                                  lang.href = `${full_path_to_root}${path}`;
-                              } else {
-                                  lang.href = `${full_path_to_root}${lang.id}/${path}`;
+                              if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(lang.id)) {
+                                  continue;
+                              }
+                              let candidate = lang.id == "en"
+                                  ? `${full_path_to_root}${path}`
+                                  : `${full_path_to_root}${lang.id}/${path}`;
+                              let targetUrl = resolveSafeSameOriginUrl(candidate);
+                              if (targetUrl) {
+                                  lang.href = targetUrl.href;
                               }
                           }
 
@@ -235,10 +261,13 @@
                           langList.querySelectorAll("li").forEach(function(li) {
                             li.addEventListener("click", function(event) {
                               event.preventDefault();
-        
+
                               let link = this.querySelector("a");
-                              if (link && window.location.href !== link.href) {
-                                window.location.href = link.href;
+                              if (link && link.href && window.location.href !== link.href) {
+                                let targetUrl = resolveSafeSameOriginUrl(link.href);
+                                if (targetUrl) {
+                                  window.location.href = targetUrl.href;
+                                }
                               }
                             });
                           });
@@ -257,13 +286,13 @@
                         {{#if git_repository_edit_url}}
                         {{#if (eq language "en")}}
                         <a href="{{git_repository_edit_url}}" title="Suggest an edit" aria-label="Suggest an edit"
-                           rel="edit" target="_blank">
+                           rel="edit noopener noreferrer" target="_blank">
                             {{fa "solid" "pencil" "git-edit-button"}}
                         </a>
                         {{else}}
                         <a href="https://github.com/google/comprehensive-rust/edit/main/po/{{language}}.po"
                            title="Suggest an edit to the translation" aria-label="Suggest an edit to the translation"
-                           rel="edit" target="_blank">
+                           rel="edit noopener noreferrer" target="_blank">
                             {{fa "solid" "pencil" "git-edit-button"}}
                         </a>
                         {{/if}}
@@ -367,9 +396,10 @@
 
         {{#if live_reload_endpoint}}
         <!-- Livereload script (if served using the cli tool) -->
-        <script>
+        <script data-endpoint="{{ live_reload_endpoint }}">
             const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-            const wsAddress = wsProtocol + "//" + location.host + "/" + "{{{live_reload_endpoint}}}";
+            const wsEndpoint = document.currentScript.dataset.endpoint || '';
+            const wsAddress = wsProtocol + "//" + location.host + "/" + wsEndpoint;
             const socket = new WebSocket(wsAddress);
             socket.onmessage = function (event) {
                 if (event.data === "reload") {
@@ -443,10 +473,29 @@
                 const fragmentMap =
                     {{{fragment_map}}}
                 ;
-                const target = fragmentMap[window.location.hash];
-                if (target) {
-                    let url = new URL(target, window.location.href);
-                    window.location.replace(url.href);
+                const target = Object.prototype.hasOwnProperty.call(
+                    fragmentMap,
+                    window.location.hash,
+                )
+                    ? fragmentMap[window.location.hash]
+                    : null;
+                if (typeof target === "string") {
+                    try {
+                        let url = new URL(target, window.location.href);
+                        let allowedProtocol =
+                            url.protocol === "http:" ||
+                            url.protocol === "https:" ||
+                            (url.protocol === "file:" &&
+                                window.location.protocol === "file:");
+                        if (
+                            allowedProtocol &&
+                            url.origin === window.location.origin
+                        ) {
+                            window.location.replace(url.href);
+                        }
+                    } catch {
+                        // Ignore malformed fragment redirect targets.
+                    }
                 }
             });
         </script>

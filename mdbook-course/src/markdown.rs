@@ -13,8 +13,90 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::fmt;
-use std::path::Path;
+use std::fmt::{self, Write as _};
+use std::path::{Component, Path, PathBuf, Prefix};
+
+fn percent_encode_path_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(*byte as char);
+            }
+            _ => {
+                let _ = write!(&mut out, "%{byte:02X}");
+            }
+        }
+    }
+    out
+}
+
+/// Sanitize a single-line Markdown/text label by replacing line breaks and tabs
+/// with spaces and stripping other control characters.
+pub fn sanitize_inline_text(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                out.push(' ');
+            }
+            '\n' | '\t' | '\u{0085}' | '\u{2028}' | '\u{2029}' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn escape_table_cell(cell: &str) -> String {
+    let sanitized = sanitize_inline_text(cell);
+    let mut escaped = String::with_capacity(sanitized.len());
+    let mut backslashes = 0usize;
+    for ch in sanitized.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+            escaped.push(ch);
+        } else {
+            if ch == '|' && backslashes.is_multiple_of(2) {
+                escaped.push('\\');
+            }
+            backslashes = 0;
+            escaped.push(ch);
+        }
+    }
+    escaped
+}
+
+fn normalize_book_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => normalized.push(part),
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            Component::Prefix(prefix) => {
+                if let Prefix::UNC(server, share)
+                | Prefix::VerbatimUNC(server, share) = prefix.kind()
+                {
+                    for part in [server, share] {
+                        if part == ".." {
+                            normalized.pop();
+                        } else if !part.is_empty() && part != "." {
+                            normalized.push(part);
+                        }
+                    }
+                }
+            }
+            Component::CurDir | Component::RootDir => {}
+        }
+    }
+    normalized
+}
 
 /// Given a source_path for the markdown file being rendered and a source_path
 /// for the target, generate a relative link.
@@ -22,8 +104,8 @@ pub fn relative_link(
     doc_path: impl AsRef<Path>,
     target_path: impl AsRef<Path>,
 ) -> String {
-    let doc_path = doc_path.as_ref();
-    let target_path = target_path.as_ref();
+    let doc_path = normalize_book_path(doc_path.as_ref());
+    let target_path = normalize_book_path(target_path.as_ref());
 
     let mut dotdot = -1;
     for parent in doc_path.ancestors() {
@@ -32,10 +114,20 @@ pub fn relative_link(
         }
         dotdot += 1;
     }
+
+    let mut encoded_segments = Vec::new();
+    for component in target_path.components() {
+        if let Component::Normal(part) = component {
+            encoded_segments
+                .push(percent_encode_path_segment(&part.to_string_lossy()));
+        }
+    }
+    let encoded_target = encoded_segments.join("/");
+
     if dotdot > 0 {
-        format!("{}{}", "../".repeat(dotdot as usize), target_path.display())
+        format!("{}{}", "../".repeat(dotdot as usize), encoded_target)
     } else {
-        format!("./{}", target_path.display())
+        format!("./{}", encoded_target)
     }
 }
 
@@ -44,7 +136,7 @@ pub fn relative_link(
 /// This will round times longer than 5 minutes to the next 5-minute interval.
 pub fn duration(mut minutes: u64) -> String {
     if minutes > 5 {
-        minutes += 4;
+        minutes = minutes.saturating_add(4);
         minutes -= minutes % 5;
     }
 
@@ -82,7 +174,7 @@ impl<const N: usize> Table<N> {
     ) -> fmt::Result {
         write!(f, "|")?;
         for cell in iter {
-            write!(f, " {} |", cell)?;
+            write!(f, " {} |", escape_table_cell(cell))?;
         }
         writeln!(f)
     }
@@ -196,6 +288,11 @@ mod test {
     }
 
     #[test]
+    fn duration_max_does_not_overflow() {
+        assert!(!duration(u64::MAX).is_empty());
+    }
+
+    #[test]
     fn table() {
         let mut table = Table::new(["a".into(), "b".into()]);
         table.add_row(["a1".into(), "b1".into()]);
@@ -203,6 +300,87 @@ mod test {
         assert_eq!(
             format!("{}", table),
             "| a | b |\n| - | - |\n| a1 | b1 |\n| a2 | b2 |\n"
+        );
+    }
+
+    #[test]
+    fn relative_link_encodes_schemes_html_attrs_and_control_chars() {
+        assert_eq!(
+            relative_link(Path::new("welcome.md"), Path::new("javascript:alert(1)")),
+            "./javascript%3Aalert%281%29"
+        );
+        assert_eq!(
+            relative_link(
+                Path::new("welcome.md"),
+                Path::new("data:text/html,<script>alert(1)</script>")
+            ),
+            "./data%3Atext/html%2C%3Cscript%3Ealert%281%29%3C/script%3E"
+        );
+        assert_eq!(
+            relative_link(
+                Path::new("welcome.md"),
+                Path::new("slide.md\" onclick=\"alert(1)")
+            ),
+            "./slide.md%22%20onclick%3D%22alert%281%29"
+        );
+        assert_eq!(
+            relative_link(Path::new("welcome.md"), Path::new("a\nb\rc\0\x1b.md")),
+            "./a%0Ab%0Dc%00%1B.md"
+        );
+        assert_eq!(
+            relative_link(Path::new("welcome.md"), Path::new("//evil.example/x.md")),
+            "./evil.example/x.md"
+        );
+    }
+
+    #[test]
+    fn relative_link_clamps_parent_traversal_to_book_root() {
+        assert_eq!(
+            relative_link(Path::new("welcome.md"), Path::new("../../outside.html")),
+            "./outside.html"
+        );
+        assert_eq!(
+            relative_link(
+                Path::new("references/foo.md"),
+                Path::new("references/../../outside.html")
+            ),
+            "../outside.html"
+        );
+        assert_eq!(
+            relative_link(
+                Path::new("references/foo.md"),
+                Path::new("hello-world/sub/../foo.md")
+            ),
+            "../hello-world/foo.md"
+        );
+    }
+
+    #[test]
+    fn table_escapes_pipes_and_control_characters() {
+        let mut table = Table::new(["Slide".into(), "Duration".into()]);
+        table.add_row([
+            "A | B\r\n<script>alert(1)</script>\x1b[31m\0".into(),
+            "5 minutes".into(),
+        ]);
+        table.add_row([r"Already \| escaped and \\| unescaped".into(), "5".into()]);
+        table.add_row(["`Box<T>` & MaybeUninit<T>".into(), "10 minutes".into()]);
+        assert_eq!(
+            format!("{}", table),
+            concat!(
+                "| Slide | Duration |\n",
+                "| - | - |\n",
+                "| A \\| B <script>alert(1)</script>[31m | 5 minutes |\n",
+                "| Already \\| escaped and \\\\\\| unescaped | 5 |\n",
+                "| `Box<T>` & MaybeUninit<T> | 10 minutes |\n",
+            )
+        );
+    }
+
+    #[test]
+    fn sanitize_inline_text_neutralizes_line_breaks_and_controls() {
+        assert_eq!(
+            sanitize_inline_text("Day 1\r\nMorning\t\x1b[31m\0\u{2028}End"),
+            "Day 1 Morning [31m End"
         );
     }
 }
