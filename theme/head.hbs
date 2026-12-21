@@ -35,5 +35,36 @@
       link.rel = "canonical";
       link.href = canonical_href;
       document.head.appendChild(link);
+
+      // Use the translated chapter names and hierarchy from mdBook's sidebar.
+      document.addEventListener("DOMContentLoaded", () => {
+          const trail = [];
+          let chapter = document.querySelector("#mdbook-sidebar a.active");
+          while (chapter) {
+              trail.unshift(chapter);
+              const section = chapter.closest("ol.section");
+              chapter = section?.parentElement.querySelector(":scope > .chapter-link-wrapper > a[href]");
+          }
+          if (trail.length < 2) return;
+
+          const items = trail.map((chapter, index) => {
+              const label = chapter.cloneNode(true);
+              label.querySelector("strong")?.remove();
+              return {
+                  "@type": "ListItem",
+                  position: index + 1,
+                  name: label.textContent.trim(),
+                  item: new URL(chapter.getAttribute("href"), canonical_href).href,
+              };
+          });
+          const script = document.createElement("script");
+          script.type = "application/ld+json";
+          script.textContent = JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "BreadcrumbList",
+              itemListElement: items,
+          });
+          document.head.appendChild(script);
+      });
   })()
 </script>
