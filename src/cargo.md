@@ -39,6 +39,16 @@ auto-completion and jump-to-definition functionality for [VS Code], [Emacs],
 
 </details>
 
+## Running the exercises
+
+Each exercise directory contains a Cargo package. Open that directory and run
+`cargo test` to run its tests, or `cargo run` when the exercise asks for a
+program you can run directly. The [Rust Playground] remains useful for quick
+experiments, but working locally lets you use your editor and the course's
+existing Cargo setup.
+
+[Rust Playground]: https://play.rust-lang.org/
+
 [rust-analyzer]: https://rust-analyzer.github.io/
 [VS Code]: https://code.visualstudio.com/
 [Emacs]: https://rust-analyzer.github.io/manual.html#emacs
