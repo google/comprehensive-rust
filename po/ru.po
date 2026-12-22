@@ -608,7 +608,7 @@ msgstr "Модульные тесты"
 #   Прочие типы тестов
 #: src/SUMMARY.md src/testing/other.md
 msgid "Other Types of Tests"
-msgstr "Интеграционные и прочие тесты"
+msgstr "Другие виды тестов"
 
 # Alternatives:
 #   Ошибки компиляции и статические анализаторы
@@ -9646,7 +9646,7 @@ msgstr ""
 
 #: src/testing.md
 msgid "[Other Types of Tests](./testing/other.md) (5 minutes)"
-msgstr ""
+msgstr "[Другие виды тестов](./testing/other.md) (5 минут)"
 
 #: src/testing.md
 msgid "[Compiler Lints and Clippy](./testing/lints.md) (3 minutes)"
@@ -9697,15 +9697,17 @@ msgstr ""
 
 #: src/testing/other.md
 msgid "Integration Tests"
-msgstr ""
+msgstr "Интеграционные тесты"
 
 #: src/testing/other.md
 msgid "If you want to test your library as a client, use an integration test."
 msgstr ""
+"Чтобы проверить библиотеку с точки зрения её пользователя, напишите "
+"интеграционный тест."
 
 #: src/testing/other.md
 msgid "Create a `.rs` file under `tests/`:"
-msgstr ""
+msgstr "Создайте файл с расширением `.rs` в каталоге `tests/`."
 
 #: src/testing/other.md
 msgid "// tests/my_library.rs\n"
@@ -9713,15 +9715,15 @@ msgstr ""
 
 #: src/testing/other.md
 msgid "These tests only have access to the public API of your crate."
-msgstr ""
+msgstr "Таким тестам доступен только публичный API вашего крейта."
 
 #: src/testing/other.md
 msgid "Documentation Tests"
-msgstr ""
+msgstr "Тесты в документации"
 
 #: src/testing/other.md
 msgid "Rust has built-in support for documentation tests:"
-msgstr ""
+msgstr "В Rust можно запускать примеры из документации как тесты."
 
 #: src/testing/other.md
 msgid ""
@@ -9733,26 +9735,37 @@ msgid ""
 "/// assert_eq!(shorten_string(\"Hello World\", 20), \"Hello World\");\n"
 "/// ```\n"
 msgstr ""
+"/// Укорачивает строку до заданной длины.\n"
+"///\n"
+"/// ```\n"
+"/// # use playground::shorten_string;\n"
+"/// assert_eq!(shorten_string(\"Hello World\", 5), \"Hello\");\n"
+"/// assert_eq!(shorten_string(\"Hello World\", 20), \"Hello World\");\n"
+"/// ```\n"
 
 #: src/testing/other.md
 msgid "Code blocks in `///` comments are automatically seen as Rust code."
-msgstr ""
+msgstr "Блоки кода в комментариях `///` по умолчанию считаются кодом на Rust."
 
 #: src/testing/other.md
 msgid "The code will be compiled and executed as part of `cargo test`."
-msgstr ""
+msgstr "Команда `cargo test` компилирует и выполняет этот код."
 
 #: src/testing/other.md
 msgid ""
 "Adding `#` in the code will hide it from the docs, but will still compile/"
 "run it."
 msgstr ""
+"Если в начале строки поставить `#`, эта строка не появится в документации, "
+"но при запуске теста код в ней по-прежнему скомпилируется и выполнится."
 
 #: src/testing/other.md
 msgid ""
 "Test the above code on the [Rust Playground](https://play.rust-lang.org/?"
 "version=stable&mode=debug&edition=2021&gist=3ce2ad13ea1302f6572cb15cd96becf0)."
 msgstr ""
+"Проверьте этот пример в [Rust Playground](https://play.rust-lang.org/?"
+"version=stable&mode=debug&edition=2021&gist=3ce2ad13ea1302f6572cb15cd96becf0)."
 
 #: src/testing/lints.md
 msgid ""
