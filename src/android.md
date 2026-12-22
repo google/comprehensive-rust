@@ -23,7 +23,7 @@ Android:
   [DNS over HTTP](https://security.googleblog.com/2022/07/dns-over-http3-in-android.html).
 
 - Libraries:
-  [Rutabaga Virtual Graphics Interface](https://crosvm.dev/book/appendix/rutabaga_gfx.html).
+  [Rutabaga Virtual Graphics Interface](https://crosvm.dev/doc/rutabaga_gfx/).
 
 - Kernel Drivers:
   [Binder](https://lore.kernel.org/rust-for-linux/20231101-rust-binder-v1-0-08ba9197f637@google.com/).
