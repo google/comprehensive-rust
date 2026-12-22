@@ -55,4 +55,27 @@ on the answer you can highlight different features of Rust:
   addition you get fast and predictable performance like C and C++ (no garbage
   collector) as well as access to low-level hardware (should you need it).
 
+If students ask why memory safety matters so much, point to data from large C
+and C++ code bases:
+
+- Chromium: [around 70%][1] of high severity security bugs are memory safety
+  problems, and half of those are use-after-free bugs.
+- Android: memory safety issues fell from 76% of vulnerabilities in 2019 to 24%
+  in 2024, as [new code shifted to memory safe languages][2] such as Rust.
+
+If students ask when to choose Rust:
+
+- Rust fits where you need the performance and low-level control of C or C++,
+  together with memory safety: operating systems, firmware, browsers, network
+  services, code that parses untrusted input, and libraries called from other
+  languages.
+- Rust interoperates with C and C++, so you can adopt it incrementally by
+  writing new components in Rust instead of rewriting existing code.
+- The trade-offs are a steeper learning curve (mostly the borrow checker) and
+  longer compile times. For a quick script or a throwaway prototype, a
+  garbage-collected language gets you there faster.
+
 </details>
+
+[1]: https://www.chromium.org/Home/chromium-security/memory-safety/
+[2]: https://security.googleblog.com/2024/09/eliminating-memory-safety-vulnerabilities-Android.html

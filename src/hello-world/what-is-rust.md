@@ -34,6 +34,22 @@ Rust fits in the same area as C++:
 - Has no runtime or garbage collection.
 - Focuses on reliability and safety without sacrificing performance.
 
+Most of Rust's ideas are not new. Rust combines ideas proven over decades in
+other languages, as listed in the Rust Reference's [influences page][2]:
+
+- C++: RAII, smart pointers, move semantics, and monomorphization of generics.
+- SML and OCaml: enums carrying data (algebraic data types), pattern matching,
+  and type inference.
+- Haskell: type classes, which became Rust's traits.
+- ML Kit and Cyclone: region-based memory management, the idea behind lifetimes.
+- Erlang, Newsqueak, and Limbo: message passing and channels for concurrency.
+
+What is new is the combination: the borrow checker enforces these rules at
+compile time, so a systems language gets memory safety without a garbage
+collector. Students who know some of these languages will recognize the features
+when they appear later in the course.
+
 </details>
 
 [1]: https://blog.rust-lang.org/2015/05/15/Rust-1.0.html
+[2]: https://doc.rust-lang.org/reference/influences.html
