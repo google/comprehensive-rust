@@ -41,11 +41,13 @@ In Rust we bundle this state and logic together into an object known as an
   # // Copyright 2024 Google LLC
   # // SPDX-License-Identifier: Apache-2.0
   #
-  let array = [2, 4, 6, 8];
-  let mut i = 0;
-  while i < array.len() {
-      let elem = array[i];
-      i += 1;
+  fn main() {
+      let array = [2, 4, 6, 8];
+      let mut i = 0;
+      while i < array.len() {
+          let elem = array[i];
+          i += 1;
+      }
   }
   ```
 

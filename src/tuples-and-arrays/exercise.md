@@ -15,7 +15,9 @@ Arrays can contain other arrays:
 # // Copyright 2023 Google LLC
 # // SPDX-License-Identifier: Apache-2.0
 #
-let array = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+fn main() {
+    let array = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+}
 ```
 
 What is the type of this variable?
