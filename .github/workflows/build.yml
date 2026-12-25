@@ -54,9 +54,11 @@ jobs:
           persist-credentials: false
 
       - name: Install toolchain
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           rustup update
-          rustup target add ${{ matrix.target }}
+          rustup target add "$TARGET"
 
       - name: Setup Rust cache
         uses: ./.github/workflows/setup-rust-cache
@@ -84,11 +86,21 @@ jobs:
         id: find-languages
         shell: python
         run: |
-          import os, json, pathlib
-          languages = ["en"] + [p.stem for p in pathlib.Path("po").iterdir() if p.suffix == ".po"]
-          github_output = open(os.environ["GITHUB_OUTPUT"], "a")
-          github_output.write("languages=")
-          json.dump(sorted(languages), github_output)
+          import json, os, pathlib, re
+          valid_lang = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+          languages = ["en"]
+          for p in pathlib.Path("po").iterdir():
+              if p.suffix != ".po":
+                  continue
+              if p.is_symlink() or not p.is_file():
+                  raise ValueError(f"Invalid translation file in po/: {p.name!r}")
+              if not valid_lang.fullmatch(p.stem):
+                  raise ValueError(f"Invalid language code in po/: {p.name!r}")
+              languages.append(p.stem)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as github_output:
+              github_output.write("languages=")
+              json.dump(sorted(languages), github_output)
+              github_output.write("\n")
 
   build:
     runs-on: ubuntu-latest
@@ -164,7 +176,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Ensure base ref exists for slide diff
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: |
+          if ! git show-ref --verify --quiet "refs/heads/${BASE_REF}"; then
+            if git show-ref --verify --quiet "refs/remotes/origin/${BASE_REF}"; then
+              git branch -- "${BASE_REF}" "refs/remotes/origin/${BASE_REF}"
+            else
+              git fetch --no-tags origin -- "+refs/heads/${BASE_REF}:refs/heads/${BASE_REF}"
+            fi
+          fi
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -172,7 +196,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: "tests/package-lock.json"
       - name: Install test framework
-        run: npm install
+        run: npm ci
         working-directory: ./tests
       - name: Download english book
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -199,7 +223,10 @@ jobs:
         run: cp -r po new-po
 
       - name: Checkout base version
-        run: git checkout ${{ github.event.pull_request.base.sha }} -- po
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git checkout "$BASE_SHA" -- po
 
       - name: Translation diff
-        run: bazel run @binaries//:i18n-report__i18n-report -- diff $PWD/po/ $PWD/new-po/ > $GITHUB_STEP_SUMMARY
+        run: bazel run @binaries//:i18n-report__i18n-report -- diff "$PWD/po/" "$PWD/new-po/" > "$GITHUB_STEP_SUMMARY"
