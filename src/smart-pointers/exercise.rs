@@ -39,19 +39,19 @@ pub struct BinaryTree<T: Ord> {
 }
 
 impl<T: Ord> BinaryTree<T> {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self { root: Subtree::new() }
     }
 
-    fn insert(&mut self, value: T) {
+    pub fn insert(&mut self, value: T) {
         self.root.insert(value);
     }
 
-    fn has(&self, value: &T) -> bool {
+    pub fn has(&self, value: &T) -> bool {
         self.root.has(value)
     }
 
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.root.len()
     }
 }
