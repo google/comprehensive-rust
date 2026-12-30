@@ -64,9 +64,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     // ANCHOR: wish_with_file
 
     // Open a file and put the birthday info in it.
-    let mut file = File::create("/data/local/tmp/birthday.info").unwrap();
+    let path = "/data/local/tmp/birthday.info";
+    let mut file = File::create(path).unwrap();
     writeln!(file, "{name}")?;
     writeln!(file, "{years}")?;
+
+    // Reopen the file, since `File::create` opens it in write-only mode.
+    let file = File::open(path)?;
 
     // Create a `ParcelFileDescriptor` from the file and send it.
     let file = ParcelFileDescriptor::new(file);
