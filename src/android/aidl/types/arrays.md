@@ -15,6 +15,8 @@ signature:
 | `out`/`inout` argument | `&mut Vec<T>` |
 | Return                 | `Vec<T>`      |
 
+For `byte[]`, `T` is `u8`, even though a single `byte` is an `i8`.
+
 <details>
 
 - In Android 13 or higher, fixed-size arrays are supported, i.e. `T[N]` becomes
