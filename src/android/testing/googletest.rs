@@ -1,3 +1,4 @@
+#![cfg_attr(not(test), allow(unused_imports))]
 // ANCHOR: test_elements_are
 use googletest::prelude::*;
 

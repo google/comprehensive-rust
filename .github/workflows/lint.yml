@@ -24,7 +24,7 @@ jobs:
         uses: ./.github/workflows/setup-rust-cache
 
       - name: Clippy
-        run: cargo clippy -- -Dwarnings
+        run: cargo clippy --all-targets -- -Dwarnings
 
   format:
     runs-on: ubuntu-latest
