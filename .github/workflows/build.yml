@@ -70,6 +70,10 @@ jobs:
         working-directory: ${{ matrix.directory }}
         run: cargo build
 
+      - name: Clippy
+        working-directory: ${{ matrix.directory }}
+        run: cargo clippy -- -Dwarnings
+
   find-languages:
     runs-on: ubuntu-latest
     outputs:

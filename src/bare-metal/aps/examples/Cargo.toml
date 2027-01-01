@@ -40,3 +40,7 @@ path = "src/main_rt.rs"
 [[bin]]
 name = "safemmio"
 path = "src/main_safemmio.rs"
+
+[lints.clippy]
+# Bare-metal examples intentionally use `loop {}` to halt execution.
+empty_loop = "allow"
